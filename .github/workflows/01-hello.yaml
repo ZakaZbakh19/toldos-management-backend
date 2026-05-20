@@ -1,0 +1,17 @@
+name: 01 - Hello
+
+on:
+    push:
+        branches:
+        - main
+
+jobs:
+    build:
+        runs-on: ubuntu-24.04
+
+        steps:
+        - name: Hello world action
+          run: echo "Hello world!"
+
+        - name: See files in the current directory
+          run: ls -la
