@@ -29,12 +29,13 @@ namespace ModularBackend.Application.Features.Products.UploadPhotoProducts
             _cacheInvalidator = cacheInvalidator;
         }
 
-        public async Task<IReadOnlyCollection<UploadedPhotoDto>> Handle(UploadProductPhotosCommand command, CancellationToken cancellationToken)
+        public async Task<IReadOnlyCollection<UploadedPhotoDto>> Handle(
+           UploadProductPhotosCommand command,
+           CancellationToken cancellationToken)
         {
-            var listUrlImages = new List<string>();
             var product = await _productRepository.GetByIdAsync(command.ProductId, cancellationToken);
 
-            if (product == null)
+            if (product is null)
                 throw new NotFoundException($"Product with id '{command.ProductId}' was not found.");
 
             var uploaded = new List<UploadedPhotoDto>();
@@ -50,35 +51,27 @@ namespace ModularBackend.Application.Features.Products.UploadPhotoProducts
                     var storageKey = _storageKeyFactory
                         .CreateProductPhotoOriginal(product.Id, photoId, extension);
 
-                    try
-                    {
-                        var stored = await _fileStorageService.UploadAsync(
-                            new FileUploadRequest(
-                                storageKey,
-                                file.Content,
-                                file.ContentType,
-                                file.Length,
-                                file.FileName),
-                            cancellationToken);
+                    var stored = await _fileStorageService.UploadAsync(
+                        new FileUploadRequest(
+                            storageKey,
+                            file.Content,
+                            file.ContentType,
+                            file.Length,
+                            file.FileName),
+                        cancellationToken);
 
-                        uploadedKeys.Add(storageKey);
+                    uploadedKeys.Add(stored.StorageKey);
 
-                        product.AddPhoto(
-                            photoId: photoId,
-                            storageKey: stored.StorageKey,
-                            contentType: stored.ContentType,
-                            contentHash: stored.ContentHash,
-                            contentLength: stored.ContentLength,
-                            originalFileName: file.FileName
-                        );
+                    product.AddPhoto(
+                        photoId: photoId,
+                        storageKey: stored.StorageKey,
+                        contentType: stored.ContentType,
+                        contentHash: stored.ContentHash,
+                        contentLength: stored.ContentLength,
+                        originalFileName: file.FileName
+                    );
 
-                        uploaded.Add(new UploadedPhotoDto(photoId, storageKey));
-                    }
-                    catch
-                    {
-                        await _fileStorageService.DeleteIfExistsAsync(storageKey, cancellationToken);
-                        throw;
-                    }
+                    uploaded.Add(new UploadedPhotoDto(photoId, stored.StorageKey));
                 }
 
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -90,7 +83,7 @@ namespace ModularBackend.Application.Features.Products.UploadPhotoProducts
             catch
             {
                 foreach (var key in uploadedKeys)
-                    await _fileStorageService.DeleteIfExistsAsync(key, cancellationToken);
+                    await _fileStorageService.DeleteIfExistsAsync(key, CancellationToken.None);
 
                 throw;
             }

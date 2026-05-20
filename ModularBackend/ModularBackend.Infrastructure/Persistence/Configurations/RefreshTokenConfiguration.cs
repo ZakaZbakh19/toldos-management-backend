@@ -34,11 +34,5 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
 
         builder.HasIndex(x => x.TokenHash)
             .IsUnique();
-
-        builder.HasIndex(x => x.UserId);
-
-        builder.HasIndex(x => x.TokenFamilyId);
-
-        builder.HasIndex(x => new { x.UserId, x.TokenFamilyId });
     }
 }

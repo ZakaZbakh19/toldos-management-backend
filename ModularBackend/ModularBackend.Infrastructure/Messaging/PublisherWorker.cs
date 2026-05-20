@@ -12,6 +12,7 @@ namespace ModularBackend.Infrastructure.Messaging
     public sealed class PublisherWorker : BackgroundService
     {
         private readonly int MaxRetryAttempts = 0;
+        private readonly int BatchSize = 20;
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<PublisherWorker> _logger;
 
@@ -23,7 +24,9 @@ namespace ModularBackend.Infrastructure.Messaging
             _scopeFactory = scopeFactory;
             _logger = logger;
 
-            MaxRetryAttempts = conf.GetValue<int>("Security:MaxRetryAttempts", 5);
+            MaxRetryAttempts = conf.GetValue<int>("Messaging:Publisher:MaxRetryAttempts", 5);
+            BatchSize = conf.GetValue<int>("Messaging:Publisher:BatchSize", 20);
+
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -37,47 +40,45 @@ namespace ModularBackend.Infrastructure.Messaging
                     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                     var bus = scope.ServiceProvider.GetRequiredService<IMessagingBus>();
 
-                    var pendingMessages = await dbContext.Set<OutboxMessage>()
+                    var pendingMessages = await dbContext.OutboxMessages
                         .Where(x => x.ProcessedOnUtc == null && x.Attempts < MaxRetryAttempts)
                         .OrderBy(x => x.OccurredOnUtc)
-                        .Take(20)
+                        .Take(BatchSize)
                         .ToListAsync(stoppingToken);
 
                     foreach (var message in pendingMessages)
                     {
+                        var currentAttempt = message.Attempts + 1;
+
                         try
                         {
-                            var env = OutboxToIntegrationEventMapper.Map(message);
+                            var integrationEvent = OutboxToIntegrationEventMapper.Map(message);
 
-                            if (env != null)
+                            if (integrationEvent is null)
                             {
-                                await bus.PublishAsync(env, stoppingToken);
-
-                                message.ProcessedOnUtc = DateTime.UtcNow;
+                                message.Attempts++;
                                 message.LastAttemptOnUtc = DateTime.UtcNow;
-                                message.Error = null;
+                                message.Error = $"Unknown outbox event type '{message.Type}'.";
+                                continue;
                             }
+
+                            await bus.PublishAsync(integrationEvent, stoppingToken);
+
+                            message.ProcessedOnUtc = DateTime.UtcNow;
+                            message.LastAttemptOnUtc = DateTime.UtcNow;
+                            message.Error = null;
                         }
                         catch (Exception ex)
                         {
                             message.Attempts++;
-
-                            if (message.Attempts >= MaxRetryAttempts)
-                            {
-                                _logger.LogError(ex,
-                                    "Outbox message {MessageId} has reached max retry attempts and will be marked as failed",
-                                    message.Id);
-                            }
-
                             message.LastAttemptOnUtc = DateTime.UtcNow;
                             message.Error = ex.Message;
 
-                            _logger.LogError(
-                                ex,
+                            _logger.LogError(ex,
                                 "Error publishing outbox message {MessageId} of type {EventType} on attempt {Attempt}",
                                 message.Id,
                                 message.Type,
-                                message.Attempts);
+                                currentAttempt);
                         }
                     }
 

@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using ModularBackend.Application.Abstractions.Events.Notifications;
 using ModularBackend.Application.Abstractions.Persistence;
 using ModularBackend.Domain.Abstractions;
@@ -16,15 +17,18 @@ namespace ModularBackend.Infrastructure.Persistence
         private readonly INotificationPublisher _notificationPublisher;
         private IDbContextTransaction? _transaction;
         private List<IDomainEvent> _committedDomainEvents = new();
+        private readonly ILogger<UnitOfWork> _logger;
 
         public bool HasActiveTransaction => _transaction is not null;
 
         public UnitOfWork(
             ApplicationDbContext dbContext,
-            INotificationPublisher notificationPublisher)
+            INotificationPublisher notificationPublisher,
+            ILogger<UnitOfWork> logger)
         {
             _dbContext = dbContext;
             _notificationPublisher = notificationPublisher;
+            _logger = logger;
         }
 
         public async Task BeginTransactionAsync(CancellationToken ct = default)
@@ -58,10 +62,17 @@ namespace ModularBackend.Infrastructure.Persistence
 
             foreach (var domainEvent in _committedDomainEvents)
             {
-                var notification = NotificationsMaps.Map(domainEvent);
-                if (notification is not null)
+                try
                 {
-                    await _notificationPublisher.Publish(notification, ct);
+                    var notification = NotificationsMaps.Map(domainEvent);
+                    if (notification is not null)
+                        await _notificationPublisher.Publish(notification, ct);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex,
+                        "Post-commit notification failed for domain event {DomainEventType}",
+                        domainEvent.Type);
                 }
             }
 

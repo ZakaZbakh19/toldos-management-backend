@@ -8,11 +8,11 @@ using System.Text.Json;
 
 namespace ModularBackend.Infrastructure.Messaging
 {
-    public sealed class IntegrationEventDispatcher : IIntegrationEventDispatcher
+    public abstract class IntegrationEventDispatcherBase 
     {
         private readonly IServiceProvider _serviceProvider;
         private readonly IProcessedIntegrationEventStore _processedStore;
-        private readonly ILogger<IntegrationEventDispatcher> _logger;
+        private readonly ILogger<IntegrationEventDispatcherBase> _logger;
 
         // El diccionario mapea el nombre del string al Tipo de la clase C#
         private static readonly Dictionary<string, Type> _eventTypeMapping = new()
@@ -20,10 +20,10 @@ namespace ModularBackend.Infrastructure.Messaging
             { IntegrationEventNames.ProductCreatedV1, typeof(ProductCreatedIntegrationEvent) },
         };
 
-        public IntegrationEventDispatcher(
+        public IntegrationEventDispatcherBase(
             IServiceProvider serviceProvider,
             IProcessedIntegrationEventStore processedStore,
-            ILogger<IntegrationEventDispatcher> logger)
+            ILogger<IntegrationEventDispatcherBase> logger)
         {
             _serviceProvider = serviceProvider;
             _processedStore = processedStore;
@@ -52,37 +52,41 @@ namespace ModularBackend.Infrastructure.Messaging
 
             try
             {
-                if (_eventTypeMapping.TryGetValue(eventType, out var type))
-                {
-                    var evt = JsonSerializer.Deserialize(payload, type);
+                var clrType = ResolveClrEventType(eventType);
 
-                    var handlerType = typeof(IIntegrationEventHandler<>).MakeGenericType(type);
-                    var handler = _serviceProvider.GetRequiredService(handlerType);
+                var integrationEvent = JsonSerializer.Deserialize(payload, clrType)
+                    ?? throw new InvalidOperationException(
+                        $"Payload for '{eventType}' could not be deserialized.");
 
-                    var method = handlerType.GetMethod("HandleAsync");
-                    if (method != null)
-                    {
-                        await (Task)method.Invoke(handler, new[] { evt, cancellationToken })!;
-                    }
-                }
+                await DispatchToHandlersAsync(clrType, integrationEvent, cancellationToken);
 
-                await _processedStore.MarkAsProcessedAsync(eventId, consumerName, cancellationToken);
-            }
-            catch (DbUpdateException ex) // EF Core lanza esto cuando falla la restricción de SQL
-            {
-                _logger.LogWarning(ex,
-                    "DbUpdateException while marking integration event {EventId} as processed for {ConsumerName}",
+                await _processedStore.MarkAsProcessedAsync(
                     eventId,
-                    consumerName);
-
+                    consumerName,
+                    cancellationToken);
+            }
+            catch (Exception ex)
+            {
                 await _processedStore.MarkAsFailedAsync(
                     eventId,
                     consumerName,
                     ex.Message,
                     cancellationToken);
 
+                _logger.LogError(ex,
+                    "Error dispatching integration event {EventId} for consumer {ConsumerName}",
+                    eventId,
+                    consumerName);
+
                 throw;
             }
         }
+
+        protected abstract Type ResolveClrEventType(string eventType);
+
+        protected abstract Task DispatchToHandlersAsync(
+            Type clrType,
+            object integrationEvent,
+            CancellationToken cancellationToken);
     }
 }

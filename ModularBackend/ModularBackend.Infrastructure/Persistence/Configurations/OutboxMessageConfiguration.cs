@@ -22,7 +22,7 @@ namespace ModularBackend.Infrastructure.Persistence.Configurations
             builder.Property(x => x.Attempts).IsRequired();
             builder.Property(x => x.LastAttemptOnUtc);
 
-            builder.HasIndex(x => new { x.ProcessedOnUtc, x.OccurredOnUtc });
+            builder.HasIndex(x => new { x.ProcessedOnUtc, x.Attempts, x.OccurredOnUtc });
         }
     }
 }

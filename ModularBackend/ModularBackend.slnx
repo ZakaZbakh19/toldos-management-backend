@@ -2,6 +2,6 @@
   <Project Path="ModularBackend.Application/ModularBackend.Application.csproj" />
   <Project Path="ModularBackend.Domain/ModularBackend.Domain.csproj" />
   <Project Path="ModularBackend.Infrastructure/ModularBackend.Infrastructure.csproj" />
-  <Project Path="ModularBackEnd.Test/ModularBackEnd.Test.csproj" Id="88e5d09b-a52b-4fda-8c05-4450e8c6cdf4" />
+  <Project Path="ModularBackEnd.Test/ModularBackEnd.Test.csproj" Id="11481264-1db4-41b0-8aba-67abf601539b" />
   <Project Path="ModularBackend/ModularBackend.Api.csproj" />
 </Solution>

@@ -15,7 +15,6 @@ using ModularBackend.Application.Abstractions.Services.Files;
 using ModularBackend.Application.Abstractions.Services.Identity;
 using ModularBackend.Application.Abstractions.Services.Messaging;
 using ModularBackend.Application.Abstractions.Services.Persistence;
-using ModularBackend.Infrastructure.EventBus;
 using ModularBackend.Infrastructure.Helpers;
 using ModularBackend.Infrastructure.Messaging;
 using ModularBackend.Infrastructure.Messaging.EventBus;
@@ -66,18 +65,14 @@ namespace ModularBackend.Infrastructure
             services.AddSingleton(sp =>
             {
                 var _options = sp.GetRequiredService<IOptions<RabbitMqOptions>>().Value;
-                return new ConnectionFactory
+                var factory =  new ConnectionFactory
                 {
                     HostName = _options.HostName,
                     Port = _options.Port,
                     UserName = _options.UserName,
                     Password = _options.Password
                 };
-            });
 
-            services.AddSingleton<IConnection>(sp =>
-            {
-                var factory = sp.GetRequiredService<ConnectionFactory>();
                 return factory.CreateConnectionAsync().GetAwaiter().GetResult();
             });
 

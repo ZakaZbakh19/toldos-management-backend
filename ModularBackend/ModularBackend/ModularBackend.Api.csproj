@@ -22,4 +22,9 @@
     <ProjectReference Include="..\ModularBackend.Infrastructure\ModularBackend.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Features\Invoice\Controller\" />
+    <Folder Include="Features\Customers\" />
+  </ItemGroup>
+
 </Project>

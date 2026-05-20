@@ -2,14 +2,10 @@
 using Microsoft.AspNetCore.Mvc;
 using ModularBackend.Application.Exceptions;
 using ModularBackend.Domain.Exceptions;
-using System.Linq;
-
-namespace ModularBackend.Api.Middlewares;
-
-using FluentValidation;
-using Microsoft.AspNetCore.Mvc;
 using ModularBackend.Infrastructure.Exceptions;
 using System.Diagnostics;
+
+namespace ModularBackend.Api.Middlewares;
 
 public sealed class ExceptionsMiddleware
 {
