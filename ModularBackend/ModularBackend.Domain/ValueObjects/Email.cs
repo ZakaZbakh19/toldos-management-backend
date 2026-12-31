@@ -8,6 +8,9 @@ namespace ModularBackend.Domain.ValueObjects
     {
         public string Value { get; }
 
+        // EF Core cannot bind the "email" parameter to the Value property.
+        private Email() { Value = null!; }
+
         public Email(string email)
         {
             if (string.IsNullOrWhiteSpace(email))
