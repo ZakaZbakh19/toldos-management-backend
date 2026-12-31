@@ -9,6 +9,9 @@ namespace ModularBackend.Domain.ValueObjects
         public Email? Email { get; }
         public string? Phone { get; }
 
+        // EF Core cannot bind the Email navigation through the constructor.
+        private Contact() { }
+
         public Contact(Email? email, string? phone)
         {
             if (email is null && string.IsNullOrWhiteSpace(phone))
