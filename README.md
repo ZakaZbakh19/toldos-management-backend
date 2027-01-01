@@ -2,17 +2,31 @@
 
 [![CI](https://github.com/ZakaZbakh19/toldos-management-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/ZakaZbakh19/toldos-management-backend/actions/workflows/ci.yml)
 
-Backend for an awning (*toldos*) business, built with .NET 10. It is a personal project where I apply reliable messaging, authentication and layered architecture to a real domain.
+A .NET 10 API for an awning business. The central design question is what happens when SQL Server saves a product but RabbitMQ is unavailable.
 
-**Status: in progress.** Products, product photos and authentication are exposed through the API. Customers and invoices exist only in the domain model.
+**In progress.** The API exposes products, photos and authentication. Customers and [invoices](ModularBackend/ModularBackend.Domain/Entities/Invoice.cs) are domain models only.
 
-## What is worth reading
+## Follow a product from HTTP to RabbitMQ
+
+1. **Request.** [ProductsController](ModularBackend/ModularBackend/Features/Products/ProductsController.cs) accepts `POST /api/products` under the `ProductManager` policy and sends a command through the mediator.
+2. **Business logic.** The [handler](ModularBackend/ModularBackend.Application/Features/Products/CreateProduct/CreateProductCommandHandler.cs) creates a [Product](ModularBackend/ModularBackend.Domain/Entities/Product.cs), which raises a `ProductCreatedDomainEvent`.
+3. **Persistence.** [UnitOfWork](ModularBackend/ModularBackend.Infrastructure/Persistence/UnitOfWork.cs) maps the event to an outbox message and saves it alongside the product in one `SaveChangesAsync` call. The API can return `201 Created` before the event reaches RabbitMQ.
+4. **Delivery.** [PublisherWorker](ModularBackend/ModularBackend.Infrastructure/Messaging/PublisherWorker.cs) reads pending messages and publishes them with a bounded retry count. [ProductEventsConsumer](ModularBackend/ModularBackend.Infrastructure/Messaging/ProductEventsConsumer.cs) dispatches incoming events.
+
+<details>
+<summary>What if the worker stops just after publishing?</summary>
+
+The broker may have received the message while the database still marks it as pending. The worker can publish it again. The [processing store](ModularBackend/ModularBackend.Infrastructure/Messaging/ProcessedIntegrationEventStore.cs) rejects duplicate inserts. One remaining issue is distinguishing a completed delivery from a failed attempt that needs another try.
+
+</details>
+
+## Other design decisions
 
 | Problem | Approach | Code |
 | --- | --- | --- |
-| Saving data and publishing an event can fail separately | Transactional outbox: the event is stored in the same `SaveChanges` as the entity, and a worker publishes it later | [`UnitOfWork`](ModularBackend/ModularBackend.Infrastructure/Persistence/UnitOfWork.cs), [`PublisherWorker`](ModularBackend/ModularBackend.Infrastructure/Messaging/PublisherWorker.cs) |
-| A stolen refresh token can be replayed | Rotation with an atomic conditional update, hashed tokens and revocation of the whole token family when reuse is detected | [`RefreshTokenService`](ModularBackend/ModularBackend.Infrastructure/Services/Identity/RefreshTokenService.cs) |
-| Transactions and validation repeated in every handler | Pipeline behaviours on a small hand-written mediator | [`Behaviors`](ModularBackend/ModularBackend.Application/Behaviors) |
+| A stolen refresh token can be replayed | Rotate tokens with a conditional update, store hashes and revoke the token family on reuse | [RefreshTokenService](ModularBackend/ModularBackend.Infrastructure/Services/Identity/RefreshTokenService.cs) |
+| Commands share validation and transaction logic | Run those steps in the mediator pipeline | [Behaviors](ModularBackend/ModularBackend.Application/Behaviors) |
+| An empty invoice must never be issued | Enforce the rule inside the entity when calling `Issue` | [Invoice](ModularBackend/ModularBackend.Domain/Entities/Invoice.cs) |
 
 ## Architecture
 
@@ -28,18 +42,36 @@ flowchart LR
     MQ --> Consumer[Product events consumer]
 ```
 
-## Stack
-
-.NET 10, ASP.NET Core, EF Core, SQL Server, RabbitMQ, Redis output cache, Azure Blob Storage, Azure Key Vault, xUnit, GitHub Actions.
-
 ## Build and test
+
+With the .NET 10 SDK installed, run the same checks as [CI](.github/workflows/ci.yml) from the repository root.
 
 ```bash
 cd ModularBackend
-dotnet test ModularBackend.slnx
+dotnet restore ModularBackend.slnx
+dotnet build ModularBackend.slnx --no-restore -c Release
+dotnet test ModularBackend.slnx --no-build -c Release
 ```
 
-Running the API also needs SQL Server, RabbitMQ, Redis and Azure Blob Storage. Set the connection strings (`ConnectionStrings:DevConnection`, `Redis`, `RabbitMq`, `AzureBlobStorage`, `Jwt:SecretKey`) with user secrets, and leave `KeyVault:VaultUrl` empty to run without Azure Key Vault.
+The xUnit tests cover [address validation](ModularBackend/ModularBackEnd.Test/Domain/ValueObjects/AddressTest.cs) and [EF Core model construction](ModularBackend/ModularBackEnd.Test/Infrastructure/ApplicationDbContextModelTests.cs). The model test uses the SQL Server provider without opening a connection. End-to-end message delivery is still on the roadmap.
+
+<details>
+<summary>Local API dependencies</summary>
+
+Configure local credentials through user secrets or environment variables. Check the [infrastructure registrations](ModularBackend/ModularBackend.Infrastructure/DependencyInjection.cs) for the full options.
+
+| Dependency | Configuration |
+| --- | --- |
+| SQL Server | `ConnectionStrings:DevConnection` |
+| Redis output cache | `ConnectionStrings:Redis:PublicEndpoint` and the `Redis` section |
+| RabbitMQ | `RabbitMq` section |
+| Azure Blob Storage | `AzureBlobStorage` section |
+| JWT authentication | `Jwt` section, including `Jwt:SecretKey` |
+| Azure Key Vault | Leave `KeyVault:VaultUrl` empty to skip Key Vault |
+
+The EF Core migrations still need to be aligned with the current model.
+
+</details>
 
 ## Next steps
 
